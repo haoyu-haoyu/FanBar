@@ -1,0 +1,6 @@
+/* FanBar — deliberately near-empty. The keys ARE the Chinese, so a
+   missing entry falls back to the key and renders correctly.
+   Only the disambiguated identifier keys need a value here. */
+
+"cpu.system" = "系统";
+"cpu.user" = "用户";

@@ -1,0 +1,88 @@
+name: FanBar
+options:
+  bundleIdPrefix: local.fanbar
+  deploymentTarget: { macOS: "14.0" }
+  createIntermediateGroups: true
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: GKG6L9XJ4J
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "2"
+
+targets:
+  FanBar:
+    type: application
+    platform: macOS
+    sources:
+      - App
+      - path: Resources/FanBar.icns
+        buildPhase: resources
+      - path: Resources/en.lproj
+        buildPhase: resources
+      - path: Resources/zh-Hans.lproj
+        buildPhase: resources
+    dependencies:
+      - target: FanWidget
+        embed: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleName: FanBar
+        CFBundleDisplayName: FanBar
+        # The app is .accessory, so this icon is never seen in the Dock. It is
+        # seen in the DMG, in /Applications, on the authorization prompt that
+        # installs the daemon, and above every alert the app raises — i.e. on
+        # every screen a new user meets before they have decided to trust this.
+        CFBundleIconFile: FanBar
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans, en]
+        LSMinimumSystemVersion: "14.0"
+        CFBundleShortVersionString: "1.4"
+        CFBundleVersion: "5"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.fanbar
+        # The Dock icon is suppressed at runtime by setActivationPolicy(.accessory).
+        # LSUIElement is deliberately NOT set: an agent app may be excluded from
+        # the widget gallery, which groups widgets by their containing app.
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: App/App.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: App/Bridging.h
+
+  FanWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Widget
+      - App/Model.swift
+      - path: Widget/en.lproj
+        buildPhase: resources
+      - path: Widget/zh-Hans.lproj
+        buildPhase: resources
+    info:
+      path: Widget/Info.plist
+      properties:
+        # Hosts BOTH widgets; each one's own name comes from its
+        # configurationDisplayName. Naming the extension after one of them
+        # mislabels the other in anything that shows the extension itself.
+        CFBundleDisplayName: FanBar
+        # Declared on the EXTENSION too, not just the app: the widget's relative
+        # timestamp is formatted by the system against the bundle it renders in,
+        # and without this it came out "26 secs" on an all-Chinese panel.
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans, en]
+        CFBundleShortVersionString: "1.4"
+        CFBundleVersion: "5"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.fanbar.widget
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Widget/Widget.entitlements
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

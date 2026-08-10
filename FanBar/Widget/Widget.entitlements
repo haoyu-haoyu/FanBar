@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- WidgetKit extensions must be sandboxed; every registered widget on this
+         machine is. The extension only reads a file inside its own container,
+         which the sandbox permits without any exception or App Group. -->
+    <key>com.apple.security.app-sandbox</key><true/>
+</dict>
+</plist>
