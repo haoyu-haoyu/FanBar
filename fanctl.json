@@ -1,0 +1,22 @@
+{
+  "poll_ms": 2000,
+  "sensors": ["Tp0*", "Tg0*"],
+
+  "ema_alpha_up": 0.25,
+  "ema_alpha_down": 0.05,
+  "ramp_rpm_per_s": 300,
+  "hysteresis_c": 4,
+
+  "force_max_above_c": 96,
+  "precool_pct": 70,
+  "min_duty_pct": 30,
+
+  "_comment": "Cooling-first. Stock holds ~2300rpm at 94C; this reaches 100% there.",
+  "curve": [
+    [72, 0],
+    [78, 40],
+    [84, 70],
+    [90, 90],
+    [94, 100]
+  ]
+}
