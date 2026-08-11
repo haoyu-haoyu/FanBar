@@ -58,7 +58,15 @@ struct SensorFamily: Identifiable, Equatable {
         "Tp0": "CPU 核心", "Tp1": "CPU 核心", "Tp2": "CPU 核心",
         "Tg0": "GPU", "Tg1": "GPU",
         "TB0": "电池", "TB1": "电池", "TB2": "电池",
-        "Te0": "机身/外壳", "TCM": "内存",
+        // Te0 is NOT here, deliberately. On this MacBookPro18,3 it is the
+        // chassis — calibration measures it rising 4.2°C under a CPU burn and
+        // peaking at 90.6°C, which is a case, not silicon. On an M4 the same
+        // prefix is the EFFICIENCY CORES (Te05, Te09, Te0S, Te0H are published
+        // in tigattack/macOS-hardware-stats). One name cannot be right for both,
+        // and "机身/外壳" over a die sensor is exactly the wrong label this table
+        // exists to avoid. It shows its bare FourCC instead, and calibration
+        // annotates it with what it actually did on the machine in hand.
+        "TCM": "内存",
         "Ts0": "触控板附近", "Ts1": "触控板附近",
         "TW0": "无线", "TH0": "存储",
     ]
