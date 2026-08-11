@@ -936,9 +936,13 @@ static int fan_mode(int i, uint8_t *mode) {
 // observed doing it successfully on the same M4 hardware. It is a one-byte 0/1
 // diagnostic flag, not a guess at an unknown register.
 //
-// It is nonetheless UNVERIFIED BY ME, so it is written to check its own work:
-// the mode is read back, and anything short of MANUAL puts the flag straight
-// back to 0. The worst state it can leave behind is the one it started from.
+// CONFIRMED WORKING on an M4 by the person who owns one — the fans arm and are
+// controllable there. Still not something I can regression-test: this machine is
+// an M1 Pro, where the branch is unreachable, so nothing here will notice if a
+// future change breaks it. That is why it checks its own work rather than
+// trusting the write: the mode is read back, and anything short of MANUAL puts
+// the flag straight back to 0. The worst state it can leave behind is the one it
+// started from.
 #define UNLOCK_KEY "Ftst"
 
 /// Whether THIS process set the flag. Only the setter clears it, so a machine

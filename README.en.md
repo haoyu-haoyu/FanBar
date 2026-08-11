@@ -240,13 +240,20 @@ commanded speed until launchd restarts the process (30 seconds at most), and the
 first thing the new process does, before deciding anything, is release every fan.
 
 I should also be straight about this: **I have one Mac.** All of this was
-written and tested on a MacBook Pro 18,3 (M1 Pro) running macOS 27. On any other
-machine the fan indices, the sensor families and the rpm ranges are unknowns.
+written and tested on a MacBook Pro 18,3 (M1 Pro) running macOS 27.
+
+**An M4 has now been confirmed working**, by someone who owns one. From M3
+onward macOS holds the fans in system mode and refuses to hand them over until a
+diagnostic flag is set; that code was written from two independent public
+reports and then verified on real M4 hardware. I don't have an M4 myself, so no
+test of mine will notice if a future change breaks it.
+
+Other models are still unknowns — fan indices, sensor families, rpm ranges.
 Calibration exists precisely for that, but "there's a way to measure it" isn't
 the same as "it's been tested".
 
-If you get it running on another model — or if you don't — open an issue and
-tell me.
+If you get it running on another model, or if you don't, open an issue and tell
+me.
 
 ## Licence
 
