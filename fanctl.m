@@ -275,9 +275,19 @@ static void config_defaults(config_t *c) {
     f->curve[3] = (curve_pt){90,  90};
     f->curve[4] = (curve_pt){94, 100};
     f->ncurve_batt = 0;
+    // "Tp" and "Tg", not "Tp0" and "Tg0". The third character is not a family
+    // marker, it is part of an arbitrary key: this M1 Pro happens to put every
+    // die sensor under Tp0*/Tg0*, but the M5 GPU keys published by exelban/stats
+    // include Tg1Y, Tg1c and Tg1g — half its GPU sensors sit outside Tg0*. A
+    // default that quietly reads half the GPU is worse than one that reads none,
+    // because nothing on screen would say so.
+    //
+    // Widening costs nothing here: hot_temp takes the MAX over matched sensors,
+    // every read is range-checked, and on this machine Tp1*/Tg1* do not exist,
+    // so the matched set is byte-for-byte what it was.
     f->nprefix = 2;
-    strcpy(f->prefixes[0], "Tp0");
-    strcpy(f->prefixes[1], "Tg0");
+    strcpy(f->prefixes[0], "Tp");
+    strcpy(f->prefixes[1], "Tg");
 
     // Every slot is a valid config, not just the ones "fans" happens to fill:
     // an entry that fails to parse then degrades to the default rather than to

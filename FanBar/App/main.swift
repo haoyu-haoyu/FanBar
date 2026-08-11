@@ -62,7 +62,7 @@ final class Sampler {
         }
         // The daemon's own default, so an unreadable or absent config behaves
         // the way the daemon will.
-        return out.isEmpty ? ["Tp0", "Tg0"] : out.sorted()
+        return out.isEmpty ? ["Tp", "Tg"] : out.sorted()
     }
 
     /// Re-enumerates when the configured families change. The sweep is ~480ms,
