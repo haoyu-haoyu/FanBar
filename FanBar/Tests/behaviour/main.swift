@@ -161,12 +161,14 @@ do {
     // was showing over fans that had not moved.
     var refusedSnap = snapshot(manual: false, alwaysMax: true)
     refusedSnap.armRefused = 0x82
+    refusedSnap.armMode = 3
     let st = ControlStatus.of(refusedSnap)
     check("固件拒绝接管排在一切之前(否则界面只显示你配了什么)",
           st.kind == ControlStatus.Kind.refused && st.headline.contains("接管失败"),
           st.headline)
-    check("0x82 要说清是固件锁在系统模式,不是泛泛的失败",
-          (st.detail ?? "").contains("系统模式") && (st.detail ?? "").contains("0x82"))
+    check("诊断要落在模式上,不是只报一个错误码",
+          (st.detail ?? "").contains("系统模式") && (st.detail ?? "").contains("mode 3"),
+          st.detail ?? "")
 
     var okSnap = refusedSnap
     okSnap.armRefused = 0

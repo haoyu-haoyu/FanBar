@@ -413,6 +413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             stamped.stockPct = h.stockPct
             stamped.stockRpm = h.stockRpm
             stamped.armRefused = h.armRefused
+            stamped.armMode = h.armMode
         }
         Shared.write(stamped)
         pushWidget(stamped)

@@ -721,6 +721,13 @@ static double g_stock_rpm_now[MAX_FANS];
 /// with nothing on screen saying why. Announcing the failure is more useful than
 /// any amount of correct-looking status.
 static uint8_t g_arm_refused = 0;
+/// What F<i>Md actually reads after a refused arm. The result byte says the
+/// write was rejected; this says what state the firmware is holding instead —
+/// 0 auto, 1 manual, 3 "system", which is the one that means the fans are not
+/// available to anyone but the firmware. Reading it back costs one SMC read on
+/// a path that has already failed, and it is the difference between "refused"
+/// and a diagnosis someone can act on.
+static uint8_t g_arm_mode = 0;
 
 static void publish_state(time_t precool_end, double precool_pct, time_t standby_end) {
     static time_t last_pc = -1, last_sb = -1, last_write = 0;
@@ -736,9 +743,9 @@ static void publish_state(time_t precool_end, double precool_pct, time_t standby
     int n = snprintf(b, sizeof b,
                      "{\"updated\":%lld,\"precool_until\":%lld,"
                      "\"precool_pct\":%.0f,\"standby_until\":%lld,"
-                     "\"arm_refused\":%d,\"stock_pct\":[",
+                     "\"arm_refused\":%d,\"arm_mode\":%d,\"stock_pct\":[",
                      (long long)now, (long long)precool_end, precool_pct,
-                     (long long)standby_end, (int)g_arm_refused);
+                     (long long)standby_end, (int)g_arm_refused, (int)g_arm_mode);
     for (int i = 0; i < g_nfan && n > 0 && n < (int)sizeof b - 24; i++)
         n += snprintf(b + n, sizeof b - n, "%s%.1f", i ? "," : "", g_stock_now[i]);
     if (n > 0 && n < (int)sizeof b - 24)
@@ -2058,13 +2065,30 @@ static int cmd_run(config_t *c, const char *cfg_path) {
         // Published so the window can say "the firmware refused" instead of
         // showing the profile you picked over fans that never moved.
         g_arm_refused = refused ? first_fail : 0;
+        if (refused) {
+            uint8_t md = 0;
+            // Fan 0 stands for the set: a firmware that locks one locks them
+            // all, and this is a diagnostic, not a control decision.
+            g_arm_mode = (g_nfan > 0 && fan_mode(0, &md) == 0) ? md : 0xFF;
+        } else {
+            g_arm_mode = 0;
+        }
         for (int i = 0; i < g_nfan; i++) g_last_cmd[i] = bad ? -1 : cmd_rpm[i];
 
         if (bad) {
             // Never leave a half-armed set of fans behind.
-            if (refused)
+            if (refused) {
+                // Braces. Without them the second fprintf was outside the `if`
+                // and printed "0 SMC write(s) refused" on the mismatch-only
+                // path — a line stating a failure that had not happened, in the
+                // log someone reads to find out what went wrong. clang's
+                // -Wmisleading-indentation caught it.
+                fprintf(stderr, "fanctl: fan mode reads %d%s\n", g_arm_mode,
+                        g_arm_mode == 3 ? " (system — firmware holds the fans;"
+                                          " manual control is not available)" : "");
                 fprintf(stderr, "fanctl: %d SMC write(s) refused (first result 0x%02x)\n",
                         refused, first_fail);
+            }
             if (mismatch) fprintf(stderr, "fanctl: %d target(s) overwritten by another writer\n", mismatch);
             fflush(stderr);
             step_aside(&armed, cmd_rpm);

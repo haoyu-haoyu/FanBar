@@ -156,9 +156,12 @@ struct ControlStatus {
             return ControlStatus(
                 kind: .refused,
                 headline: String(localized: "接管失败 · 固件拒绝了控制权"),
-                detail: snap.armRefused == 0x82
-                    ? String(format: String(localized: "这台 Mac 的固件把风扇锁在系统模式(%@),不接受手动控制。风扇仍由 macOS 管,没有变得更热。"), hex)
-                    : String(format: String(localized: "SMC 拒绝了写入(%@)。风扇仍由 macOS 管。"), hex),
+                // The MODE is the diagnosis; the result byte is just the
+                // symptom. Someone reading "0x82" learns nothing; someone
+                // reading "系统模式(3)" can search for it and find the answer.
+                detail: snap.armMode == 3
+                    ? String(format: String(localized: "这台 Mac 的固件把风扇锁在系统模式(mode 3,%@),不接受手动控制。风扇仍由 macOS 管,不会因此变热。"), hex)
+                    : String(format: String(localized: "SMC 拒绝了写入(%@,当前模式 %lld)。风扇仍由 macOS 管。"), hex, snap.armMode),
                 hold: nil)
         }
 
@@ -345,6 +348,9 @@ struct Snapshot: Codable {
     /// state in which every other line on the panel would be describing a plan
     /// rather than the machine.
     var armRefused: Int = 0
+    /// The mode the firmware is holding instead. 3 means "system", i.e. the
+    /// fans are not available to anything but the firmware.
+    var armMode: Int = 0
     /// 全速模式. Published rather than inferred: the mode is expressed as a flat
     /// 100% curve `[[40,100],[120,100]]`, so a panel reading `curveLow/High`
     /// announced "曲线控制中 40–120°C" — describing an unconditional maximum as
@@ -397,7 +403,7 @@ struct Snapshot: Codable {
 }
 extension Snapshot {
     enum K: String, CodingKey { case cpu, gpu, hottest, hottestKey, fans, date, history, historyCPU, historyGPU, curveLow, curveHigh, minDuty, forceMax, perFan, alwaysMax,
-        precoolUntil, precoolPct, standbyUntil, stockPct, stockRpm, armRefused, thermalState, pressureShare, batteryTemp, batteryCycles, batteryHealth, batteryCharge, batteryCharging, onBattery, driveTemp, drivePercentUsed, driveTBW, drivePowerOnHours, driveMediaErrors, driveCriticalWarning, systemW, socW, sys, adapterW }
+        precoolUntil, precoolPct, standbyUntil, stockPct, stockRpm, armRefused, armMode, thermalState, pressureShare, batteryTemp, batteryCycles, batteryHealth, batteryCharge, batteryCharging, onBattery, driveTemp, drivePercentUsed, driveTBW, drivePowerOnHours, driveMediaErrors, driveCriticalWarning, systemW, socW, sys, adapterW }
     /// See `Lenient`. Every key falls back to the value a fresh Snapshot has, so
     /// a status.json from an older build still decodes instead of taking the
     /// whole file down with it.
@@ -429,6 +435,7 @@ extension Snapshot {
         stockPct = d.get(.stockPct, [Double]())
         stockRpm = d.get(.stockRpm, [Double]())
         armRefused = d.get(.armRefused, 0)
+        armMode = d.get(.armMode, 0)
         thermalState = d.get(.thermalState, "unknown")
         pressureShare = d.get(.pressureShare, 0)
         batteryTemp = d.get(.batteryTemp, nil)

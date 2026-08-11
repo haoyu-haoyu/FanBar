@@ -23,6 +23,9 @@ enum DaemonHold {
         /// 0x82 is the firmware holding the fans in system mode; 0x86 is the key
         /// not being writable at all.
         var armRefused: Int = 0
+        /// What F<i>Md reads instead: 0 auto, 1 manual, 3 the firmware holding
+        /// them. The refusal code says the write failed; this says why.
+        var armMode: Int = 0
     }
     private static let path = "/var/run/fanctl.status"
 
@@ -42,6 +45,7 @@ enum DaemonHold {
                      standbyUntil: date("standby_until"),
                      stockPct: o["stock_pct"] as? [Double] ?? [],
                      stockRpm: o["stock_rpm"] as? [Double] ?? [],
-                     armRefused: o["arm_refused"] as? Int ?? 0)
+                     armRefused: o["arm_refused"] as? Int ?? 0,
+                     armMode: o["arm_mode"] as? Int ?? 0)
     }
 }
