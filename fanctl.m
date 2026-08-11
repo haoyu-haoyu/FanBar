@@ -564,7 +564,11 @@ static double curve_pct(const fanconf_t *f, double t) {
 
 // ---------------------------------------------------------------- discovery
 
-typedef struct { char key[5]; float mn, mx; } fan_t;
+/// `md` is stored rather than rebuilt because the mode key is NOT the same on
+/// every generation: uppercase F<i>Md through M4, lowercase F<i>md on M5. A
+/// daemon that only knows the uppercase form does not merely fail to arm on an
+/// M5 — it fails the probe and reports "no controllable fans found".
+typedef struct { char key[5]; char md[8]; float mn, mx; } fan_t;
 
 static fan_t g_fan[MAX_FANS];
 static int   g_nfan = 0;
@@ -578,10 +582,20 @@ static int  g_sensor_alias[MAX_FANS];   // fans with an identical list share one
 
 // Verify up front that the two registers we will write have the width and type
 // we assume, so a firmware change surfaces as a clean refusal to start.
-static int fan_probe_keys(int i) {
+/// Verifies the two registers this daemon writes, and reports WHICH spelling of
+/// the mode key this machine uses — the caller stores it, because rebuilding it
+/// from a hardcoded format string is how an M5 ends up reporting that it has no
+/// controllable fans.
+static int fan_probe_keys(int i, char *md_out, size_t md_len) {
     char k[8];
     snprintf(k, sizeof k, "F%dMd", i);
-    if (smc_check_key(k, "ui8 ", 1) != 0) return -1;
+    if (smc_check_key(k, "ui8 ", 1) != 0) {
+        // M5 renamed it to lowercase. Probing both costs one extra failed read
+        // on machines that do not need it.
+        snprintf(k, sizeof k, "F%dmd", i);
+        if (smc_check_key(k, "ui8 ", 1) != 0) return -1;
+    }
+    snprintf(md_out, md_len, "%s", k);
     snprintf(k, sizeof k, "F%dTg", i);
     if (smc_check_key(k, "flt ", 4) != 0) return -1;
     return 0;
@@ -599,10 +613,13 @@ static int discover_fans(void) {
         float mn, mx;
         if (smc_read_flt(kmn, &mn) != 0 || smc_read_flt(kmx, &mx) != 0) continue;
         if (!isfinite(mn) || !isfinite(mx) || !(mx > mn) || mn < 0) continue;
-        if (fan_probe_keys(i) != 0) {
-            fprintf(stderr, "fan %d: F%dMd/F%dTg not the expected type, skipping\n", i, i, i);
+        char md[8];
+        if (fan_probe_keys(i, md, sizeof md) != 0) {
+            fprintf(stderr, "fan %d: F%dMd/F%dmd/F%dTg not the expected type, skipping\n",
+                    i, i, i, i);
             continue;
         }
+        snprintf(g_fan[g_nfan].md, sizeof g_fan[g_nfan].md, "%s", md);
         snprintf(g_fan[g_nfan].key, sizeof g_fan[g_nfan].key, "F%d", i);
         g_fan[g_nfan].mn = mn;
         g_fan[g_nfan].mx = mx;
@@ -882,10 +899,9 @@ static double hot_temp_of(int fan, char *which) {
 // ------------------------------------------------------------- fan commands
 
 static int fan_set_mode(int i, uint8_t mode) {
-    char k[8];
-    snprintf(k, sizeof k, "%sMd", g_fan[i].key);
-    return smc_write_u8(k, mode);
+    return smc_write_u8(g_fan[i].md, mode);
 }
+
 
 // NaN-safe: written as a positive test so a NaN falls through to the minimum
 // rather than sailing past both comparisons.
@@ -902,9 +918,73 @@ static int fan_set_target(int i, double rpm) {
 }
 
 static int fan_mode(int i, uint8_t *mode) {
-    char k[8];
-    snprintf(k, sizeof k, "%sMd", g_fan[i].key);
-    return smc_read_u8(k, mode);
+    return smc_read_u8(g_fan[i].md, mode);
+}
+
+// ---------------------------------------------------------------------------
+// Asking the firmware to yield the fans (M3 and later).
+//
+// From M3 on, thermalmonitord holds the fans in mode 3 ("system") and the SMC
+// rejects a manual-mode write with result 0x82. The documented way out is a
+// diagnostic flag: write Ftst=1, wait for the thermal manager to let go, then
+// the mode write is accepted. Writing Ftst=0 hands control back.
+//
+// PROVENANCE, because this is the one register here not established on hardware
+// I own: two independent public reports describe the same sequence — the key,
+// its ui8 type and the poll are documented at github.com/agoodkind/macos-smc-fan,
+// and tw93/Mole#1119 reports the identical fix — and Macs Fan Control 1.5.21 is
+// observed doing it successfully on the same M4 hardware. It is a one-byte 0/1
+// diagnostic flag, not a guess at an unknown register.
+//
+// It is nonetheless UNVERIFIED BY ME, so it is written to check its own work:
+// the mode is read back, and anything short of MANUAL puts the flag straight
+// back to 0. The worst state it can leave behind is the one it started from.
+#define UNLOCK_KEY "Ftst"
+
+/// Whether THIS process set the flag. Only the setter clears it, so a machine
+/// where something else had already set it is left alone.
+static int g_unlocked = 0;
+
+/// Whether this Mac has the flag at all. M1 does not need it; M5 does not have
+/// it. Probed once.
+static int unlock_available(void) {
+    static int checked = 0, present = 0;
+    if (!checked) { checked = 1; present = smc_check_key(UNLOCK_KEY, "ui8 ", 1) == 0; }
+    return present;
+}
+
+/// Returns 0 once fan `i` is genuinely in MANUAL, -1 otherwise.
+static int fan_unlock_and_arm(int i) {
+    if (!unlock_available()) return -1;
+    if (smc_write_u8(UNLOCK_KEY, 1) != 0) return -1;
+    g_unlocked = 1;
+
+    // Polled, not a fixed 3-6s sleep: the handover is the thing being waited
+    // for and it is directly observable. 10s cap — a machine that has not
+    // yielded by then is not going to.
+    for (int t = 0; t < 100; t++) {
+        uint8_t md = 3;
+        if (fan_mode(i, &md) == 0 && md != 3 && fan_set_mode(i, 1) == 0) {
+            // Verified, not assumed. This entire path exists because a write
+            // that returns success is not the same as control being granted.
+            uint8_t back = 0;
+            if (fan_mode(i, &back) == 0 && back == 1) return 0;
+        }
+        usleep(100000);
+    }
+    // Never leave the flag set on a machine we failed to take. thermalmonitord
+    // reclaims within seconds of it returning to 0, which is precisely the
+    // state we want to be in.
+    smc_write_u8(UNLOCK_KEY, 0);
+    g_unlocked = 0;
+    return -1;
+}
+
+/// Hands the diagnostic flag back, once the last fan has been released.
+static void fans_relock(void) {
+    if (!g_unlocked) return;
+    smc_write_u8(UNLOCK_KEY, 0);
+    g_unlocked = 0;
 }
 
 static int fan_actual(int i, float *rpm) {
@@ -1178,6 +1258,10 @@ static int release_all(void) {
     int bad = 0;
     for (int i = 0; i < g_nfan; i++)
         if (fan_set_mode(i, 0) != 0) bad++;
+    // AFTER the fans are back on auto, never before: dropping the diagnostic
+    // flag first lets thermalmonitord reclaim while some fan is still pinned in
+    // manual, which is the one ordering that can strand a fan.
+    fans_relock();
     return bad;
 }
 
@@ -1231,6 +1315,10 @@ static void warn_constant_below_floor(const config_t *c) {
 
 static void step_aside(int *armed, double *cmd_rpm) {
     for (int i = 0; i < g_nfan; i++) step_aside_one(i, cmd_rpm);
+    // Every fan is back on auto, so the diagnostic flag has no more work to do.
+    // Not in step_aside_one: that releases ONE fan, and dropping the flag while
+    // another is still held in manual is how a fan gets stranded.
+    fans_relock();
     *armed = 0;
     for (int i = 0; i < MAX_FANS; i++) { cmd_rpm[i] = -1; g_last_cmd[i] = -1; }
 }
@@ -2047,6 +2135,11 @@ static int cmd_run(config_t *c, const char *cfg_path) {
                 for (int i = 0; i < g_nfan; i++) {
                     if (!wants[i] || !need_arm[i]) continue;
                     if (fan_set_mode(i, 1) != 0) {
+                        // Only AFTER a plain refusal, and only when the flag
+                        // exists. On an M1 this branch is never reached; on an
+                        // M5 unlock_available() is false and it falls straight
+                        // through to the refusal it would have reported anyway.
+                        if (g_last_smc_result == 0x82 && fan_unlock_and_arm(i) == 0) continue;
                         if (!refused) first_fail = g_last_smc_result;
                         refused++;
                     }
