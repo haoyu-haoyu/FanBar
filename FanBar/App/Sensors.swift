@@ -101,7 +101,8 @@ struct Calibration: Decodable {
     /// different FourCCs. Recorded so it is detectable rather than believed.
     var matchesThisMachine: Bool { model == Calibration.thisModel }
 
-    private static let thisModel: String = {
+    /// Also read by the import path, to name the mismatch in the refusal.
+    static let thisModel: String = {
         var n = 0
         sysctlbyname("hw.model", nil, &n, nil, 0)
         guard n > 0 else { return "?" }
@@ -110,10 +111,54 @@ struct Calibration: Decodable {
         return String(cString: b)
     }()
 
+    /// Where an IMPORTED calibration lives. Not /etc: an import needs no root,
+    /// because a calibration report is read-only annotation — the thing that
+    /// actually changes fan behaviour is the `sensors` list, and that still goes
+    /// through the config and the one 应用 button like every other edit.
+    static let importedURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/FanBar/calibration.json")
+
+    /// The calibration in force: this machine's own run first, then one someone
+    /// imported.
+    ///
+    /// Sharing these is the only mechanism by which this project gets better on
+    /// hardware its author does not own. A calibration is a property of the
+    /// MODEL, not of the individual machine — the SMC key layout is identical
+    /// across two Macs of the same hw.model — so one M4 owner running it once
+    /// spares every other M4 owner the four-minute burn. `matchesThisMachine`
+    /// is what keeps that from becoming a way to believe another model's report.
     static func load() -> Calibration? {
-        guard let d = try? Data(contentsOf: URL(fileURLWithPath: "/etc/fanctl.calib.json")),
-              let c = try? JSONDecoder().decode(Calibration.self, from: d) else { return nil }
-        return c
+        if let c = decode(URL(fileURLWithPath: "/etc/fanctl.calib.json")),
+           c.matchesThisMachine { return c }
+        if let c = decode(importedURL), c.matchesThisMachine { return c }
+        // A local report from the WRONG machine still gets returned, because the
+        // sensors pane says so explicitly and that is more useful than silence.
+        return decode(URL(fileURLWithPath: "/etc/fanctl.calib.json")) ?? decode(importedURL)
+    }
+
+    private static func decode(_ url: URL) -> Calibration? {
+        guard let d = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Calibration.self, from: d)
+    }
+
+    /// Saves an imported report. Refuses one from another model outright — the
+    /// FourCC keys are per-model and believing someone else's is the exact
+    /// failure this whole subsystem exists to prevent.
+    static func importFrom(_ url: URL) -> String? {
+        guard let d = try? Data(contentsOf: url) else { return String(localized: "读不出这个文件") }
+        guard let c = try? JSONDecoder().decode(Calibration.self, from: d) else {
+            return String(localized: "这不是一份标定结果")
+        }
+        guard c.matchesThisMachine else {
+            return String(format: String(localized: "这份结果来自 %@,你这台是 %@ —— 传感器编号逐机型不同,用不了"),
+                          c.model, Calibration.thisModel)
+        }
+        try? FileManager.default.createDirectory(
+            at: importedURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        do { try d.write(to: importedURL, options: .atomic) }
+        catch { return String(format: String(localized: "保存失败:%@"), error.localizedDescription) }
+        return nil
     }
 
     func family(_ prefix: String) -> Family? { families.first { $0.prefix == prefix } }

@@ -348,3 +348,13 @@
 "默认预设" = "Default profile";
 "cpu.system" = "System";
 "cpu.user" = "User";
+"从文件导入…" = "Import from file…";
+"保存失败:%@" = "Could not save: %@";
+"导出…" = "Export…";
+"已导入。传感器列表现在带上了这份实测的升温响应。" = "Imported. The sensor list now carries these measured responses.";
+"已导出。同为 %@ 的机器可以直接导入,不用再烤一次。" = "Exported. Another %@ can import this and skip the four-minute burn.";
+"标定结果" = "Calibration";
+"读不出这个文件" = "Cannot read that file";
+"读不到标定结果" = "Cannot read the calibration";
+"这不是一份标定结果" = "That is not a calibration report";
+"这份结果来自 %@,你这台是 %@ —— 传感器编号逐机型不同,用不了" = "That report is from a %1$@ and this is a %2$@ — the sensor keys differ by model, so it cannot be used";

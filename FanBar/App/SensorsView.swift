@@ -19,6 +19,8 @@ struct SensorsView: View {
     /// performing a privileged write of its own.
     @Binding var cfg: FanConfig
     @State private var calibrating = false
+    @State private var shareMessage: String?
+    @State private var shareFailed = false
 
     @State private var families: [SensorFamily] = []
     /// False, not true: `scan()` guards on `!scanning`, so starting it set
@@ -77,6 +79,24 @@ struct SensorsView: View {
                 Text("加热约 \(Calibrate.expectedSeconds(Calibrate.defaultSeconds) / 60) 分钟,测出哪些传感器真的跟着负载动")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
+
+                // A calibration is a property of the MODEL, not of one machine:
+                // two Macs with the same hw.model have the same SMC key layout.
+                // So one person's four-minute burn can spare everyone else with
+                // that model — which is the only way this project improves on
+                // hardware its author will never own.
+                Menu("标定结果") {
+                    Button("导出…") { exportCalibration() }
+                        .disabled(calib == nil)
+                    Button("从文件导入…") { importCalibration() }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+            if let m = shareMessage {
+                Text(m).font(.caption)
+                    .foregroundStyle(shareFailed ? Color.red : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if families.isEmpty && !scanning {
@@ -183,6 +203,43 @@ struct SensorsView: View {
     /// refresh inline, and `keyRow` then re-read every visible key AGAIN inside
     /// `body` (29 ms per evaluation with everything expanded, plus fresh reads
     /// per row while scrolling). The values now ride along with the sweep.
+    /// Writes the report out under a name that says which model it describes —
+    /// the one fact a recipient has to check before trusting it, and the one a
+    /// bare "calibration.json" in a Downloads folder would lose.
+    private func exportCalibration() {
+        guard let c = calib else { return }
+        let src = c.matchesThisMachine
+            ? URL(fileURLWithPath: "/etc/fanctl.calib.json") : Calibration.importedURL
+        guard let data = try? Data(contentsOf: src) else {
+            shareMessage = String(localized: "读不到标定结果"); shareFailed = true; return
+        }
+        let p = NSSavePanel()
+        p.nameFieldStringValue = "fanctl-calib-\(c.model).json"
+        p.allowedContentTypes = [.json]
+        guard p.runModal() == .OK, let url = p.url else { return }
+        do {
+            try data.write(to: url)
+            shareMessage = String(format: String(localized: "已导出。同为 %@ 的机器可以直接导入,不用再烤一次。"), c.model)
+            shareFailed = false
+        } catch {
+            shareMessage = error.localizedDescription; shareFailed = true
+        }
+    }
+
+    private func importCalibration() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.json]
+        p.allowsMultipleSelection = false
+        guard p.runModal() == .OK, let url = p.url else { return }
+        if let problem = Calibration.importFrom(url) {
+            shareMessage = problem; shareFailed = true
+        } else {
+            calib = Calibration.load()
+            shareMessage = String(localized: "已导入。传感器列表现在带上了这份实测的升温响应。")
+            shareFailed = false
+        }
+    }
+
     private func scan() {
         guard !scanning else { return }
         scanning = true
