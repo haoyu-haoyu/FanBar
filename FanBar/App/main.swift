@@ -412,6 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             stamped.standbyUntil = h.standbyUntil
             stamped.stockPct = h.stockPct
             stamped.stockRpm = h.stockRpm
+            stamped.armRefused = h.armRefused
         }
         Shared.write(stamped)
         pushWidget(stamped)

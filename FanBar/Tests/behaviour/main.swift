@@ -151,5 +151,28 @@ var expired = snapshot(manual: true, hottest: 80)
 expired.precoolUntil = Date().addingTimeInterval(-60)
 check("过期的 hold 不再显示", ControlStatus.of(expired).hold == nil)
 
+// The M4 case. The firmware holds the fans in system mode and refuses the mode
+// write, so nothing is ever armed — and every other rung of the ladder would
+// then be describing the config rather than the machine. This must outrank even
+// the released test, which is otherwise first for exactly the same reason.
+do {
+    // manual: false because the fans never went to manual — that is the bug.
+    // alwaysMax: true because the PROFILE says max, which is what the window
+    // was showing over fans that had not moved.
+    var refusedSnap = snapshot(manual: false, alwaysMax: true)
+    refusedSnap.armRefused = 0x82
+    let st = ControlStatus.of(refusedSnap)
+    check("固件拒绝接管排在一切之前(否则界面只显示你配了什么)",
+          st.kind == ControlStatus.Kind.refused && st.headline.contains("接管失败"),
+          st.headline)
+    check("0x82 要说清是固件锁在系统模式,不是泛泛的失败",
+          (st.detail ?? "").contains("系统模式") && (st.detail ?? "").contains("0x82"))
+
+    var okSnap = refusedSnap
+    okSnap.armRefused = 0
+    check("没有拒绝时,阶梯回到原来的判定",
+          ControlStatus.of(okSnap).kind != ControlStatus.Kind.refused)
+}
+
 print(failures == 0 ? "\n全部通过" : "\n\(failures) 项失败")
 exit(failures == 0 ? 0 : 1)

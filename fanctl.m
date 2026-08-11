@@ -712,6 +712,15 @@ static double g_stock_now[MAX_FANS];
 /// parks these below their own reported minimum — so a UI deriving rpm from the
 /// percentage would print "原厂 ~1200 rpm" for a fan that is standing still.
 static double g_stock_rpm_now[MAX_FANS];
+/// The SMC result byte from the last refused arm, or 0 when nothing was refused.
+///
+/// The daemon has always KNOWN when the firmware refuses to hand over the fans —
+/// it logs the code — but it never told the app, so the window could only ever
+/// show what you CONFIGURED. On a Mac whose firmware holds the fans in system
+/// mode (0x82, seen on M4) that reads as "max mode" over fans sitting at off,
+/// with nothing on screen saying why. Announcing the failure is more useful than
+/// any amount of correct-looking status.
+static uint8_t g_arm_refused = 0;
 
 static void publish_state(time_t precool_end, double precool_pct, time_t standby_end) {
     static time_t last_pc = -1, last_sb = -1, last_write = 0;
@@ -726,9 +735,10 @@ static void publish_state(time_t precool_end, double precool_pct, time_t standby
     char b[512];
     int n = snprintf(b, sizeof b,
                      "{\"updated\":%lld,\"precool_until\":%lld,"
-                     "\"precool_pct\":%.0f,\"standby_until\":%lld,\"stock_pct\":[",
+                     "\"precool_pct\":%.0f,\"standby_until\":%lld,"
+                     "\"arm_refused\":%d,\"stock_pct\":[",
                      (long long)now, (long long)precool_end, precool_pct,
-                     (long long)standby_end);
+                     (long long)standby_end, (int)g_arm_refused);
     for (int i = 0; i < g_nfan && n > 0 && n < (int)sizeof b - 24; i++)
         n += snprintf(b + n, sizeof b - n, "%s%.1f", i ? "," : "", g_stock_now[i]);
     if (n > 0 && n < (int)sizeof b - 24)
@@ -1742,6 +1752,7 @@ static int cmd_run(config_t *c, const char *cfg_path) {
             // stock is only recomputed on the control path below, so it must be
             // cleared here rather than left holding the previous tick's value.
             for (int i = 0; i < MAX_FANS; i++) { g_stock_now[i] = -1; g_stock_rpm_now[i] = -1; }
+            g_arm_refused = 0;          // nothing is being attempted here
             publish_state(0, c->precool_pct, 0);
             // No trustworthy sensor: give the fans back and keep polling.
             step_aside(&armed, cmd_rpm);
@@ -2044,6 +2055,9 @@ static int cmd_run(config_t *c, const char *cfg_path) {
             }
         }
         bad += refused;
+        // Published so the window can say "the firmware refused" instead of
+        // showing the profile you picked over fans that never moved.
+        g_arm_refused = refused ? first_fail : 0;
         for (int i = 0; i < g_nfan; i++) g_last_cmd[i] = bad ? -1 : cmd_rpm[i];
 
         if (bad) {

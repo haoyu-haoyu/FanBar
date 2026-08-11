@@ -120,7 +120,7 @@ extension SysStats {
 /// has already been corrected once: 强制满转 is checked OUTSIDE the curve test,
 /// because the daemon applies force_max_above_c in constant mode too.
 struct ControlStatus {
-    enum Kind { case released, alwaysMax, forcedMax, constant, belowCurve, curve }
+    enum Kind { case refused, released, alwaysMax, forcedMax, constant, belowCurve, curve }
     var kind: Kind
     /// One line, always true of the machine right now.
     var headline: String
@@ -147,6 +147,21 @@ struct ControlStatus {
     }
 
     private static func ladder(_ snap: Snapshot) -> ControlStatus {
+        // BEFORE everything, including the released test. When the firmware
+        // refuses to hand the fans over, "未接管" is true but useless — it reads
+        // as a setting, and the profile pane goes on showing the profile that
+        // was picked. Seen on an M4: mode 3, result 0x82. Say what happened.
+        if snap.armRefused != 0 {
+            let hex = String(format: "0x%02x", snap.armRefused)
+            return ControlStatus(
+                kind: .refused,
+                headline: String(localized: "接管失败 · 固件拒绝了控制权"),
+                detail: snap.armRefused == 0x82
+                    ? String(format: String(localized: "这台 Mac 的固件把风扇锁在系统模式(%@),不接受手动控制。风扇仍由 macOS 管,没有变得更热。"), hex)
+                    : String(format: String(localized: "SMC 拒绝了写入(%@)。风扇仍由 macOS 管。"), hex),
+                hold: nil)
+        }
+
         let rpm = snap.fans.map { $0.stopped ? String(localized: "停转") : String(format: "%.0f", $0.actual) }
                            .joined(separator: " / ")
         // A FORMAT, not a bare prefix. Chinese needs no separator here and
@@ -326,6 +341,10 @@ struct Snapshot: Codable {
     /// macOS parks these below their own reported minimum — so deriving it
     /// would print "原厂 ~1200 rpm" beside a fan that is standing still.
     var stockRpm: [Double] = []
+    /// Non-zero when the firmware refused to hand the fans over. This is the one
+    /// state in which every other line on the panel would be describing a plan
+    /// rather than the machine.
+    var armRefused: Int = 0
     /// 全速模式. Published rather than inferred: the mode is expressed as a flat
     /// 100% curve `[[40,100],[120,100]]`, so a panel reading `curveLow/High`
     /// announced "曲线控制中 40–120°C" — describing an unconditional maximum as
@@ -378,7 +397,7 @@ struct Snapshot: Codable {
 }
 extension Snapshot {
     enum K: String, CodingKey { case cpu, gpu, hottest, hottestKey, fans, date, history, historyCPU, historyGPU, curveLow, curveHigh, minDuty, forceMax, perFan, alwaysMax,
-        precoolUntil, precoolPct, standbyUntil, stockPct, stockRpm, thermalState, pressureShare, batteryTemp, batteryCycles, batteryHealth, batteryCharge, batteryCharging, onBattery, driveTemp, drivePercentUsed, driveTBW, drivePowerOnHours, driveMediaErrors, driveCriticalWarning, systemW, socW, sys, adapterW }
+        precoolUntil, precoolPct, standbyUntil, stockPct, stockRpm, armRefused, thermalState, pressureShare, batteryTemp, batteryCycles, batteryHealth, batteryCharge, batteryCharging, onBattery, driveTemp, drivePercentUsed, driveTBW, drivePowerOnHours, driveMediaErrors, driveCriticalWarning, systemW, socW, sys, adapterW }
     /// See `Lenient`. Every key falls back to the value a fresh Snapshot has, so
     /// a status.json from an older build still decodes instead of taking the
     /// whole file down with it.
@@ -409,6 +428,7 @@ extension Snapshot {
         // decoded them as empty and drew no reference line at all.
         stockPct = d.get(.stockPct, [Double]())
         stockRpm = d.get(.stockRpm, [Double]())
+        armRefused = d.get(.armRefused, 0)
         thermalState = d.get(.thermalState, "unknown")
         pressureShare = d.get(.pressureShare, 0)
         batteryTemp = d.get(.batteryTemp, nil)

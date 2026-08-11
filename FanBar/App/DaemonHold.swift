@@ -19,6 +19,10 @@ enum DaemonHold {
         /// The same figure in rpm, as measured. Not derived from stockPct: 0% of
         /// a 1200-5779 fan is 1200 rpm by arithmetic and 0 rpm in fact.
         var stockRpm: [Double] = []
+        /// The SMC result byte from a refused arm, 0 when nothing was refused.
+        /// 0x82 is the firmware holding the fans in system mode; 0x86 is the key
+        /// not being writable at all.
+        var armRefused: Int = 0
     }
     private static let path = "/var/run/fanctl.status"
 
@@ -37,6 +41,7 @@ enum DaemonHold {
                      precoolPct: o["precool_pct"] as? Double,
                      standbyUntil: date("standby_until"),
                      stockPct: o["stock_pct"] as? [Double] ?? [],
-                     stockRpm: o["stock_rpm"] as? [Double] ?? [])
+                     stockRpm: o["stock_rpm"] as? [Double] ?? [],
+                     armRefused: o["arm_refused"] as? Int ?? 0)
     }
 }
